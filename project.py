@@ -23,60 +23,65 @@ def sanitize_filename(name):
     name = re.sub(r'[\\/*?:"<>|]', "", name)
     name = name.strip().replace(" ", "_").replace("-", "_")
     return name
+import time
+
+import time
+
+import time
 
 def get_poet_url_by_name(page, user_input):
-    """Fetch poet URL using direct handle, direct link, or site search."""
-    user_input = user_input.strip()
-
-    if user_input.startswith("http"):
+    if user_input.startswith(('http://', 'https://')):
         return user_input
 
-    clean_handle = user_input.lstrip('@').replace('poet-', '').strip()
-    if not re.search(r'[\u0600-\u06FF]', clean_handle):
-        poet_url = f"https://www.aldiwan.net/cat-poet-{clean_handle}"
-        print(f"✅ Generated URL from English handle: {poet_url}")
-        return poet_url
-
     print(f"🔍 Searching for poet: '{user_input}' on AlDiwan...")
-    try:
-        page.get("https://www.aldiwan.net/")
-        handle_protection(page)
-        
-        search_input = page.ele('css:input[class*="aa-Input"]') or page.ele('css:input[type="search"]') or page.ele('css:input[type="text"]')
-        if search_input:
-            search_input.clear()
-            search_input.input(user_input)
-            time.sleep(2.5)
-            
-            dropdown_links = page.eles('css:div[class*="aa-"] a') or page.eles('css:.aa-Item a') or page.eles('css:a[href*="cat-poet-"]')
-            keywords = [w for w in user_input.split() if w not in ["بن", "ابن", "أبو", "آل", "ال"]]
-            
-            for a in dropdown_links:
-                try:
-                    href = a.attr('href') or ''
-                    text = a.text.strip()
-                    if 'cat-poet-' in href:
-                        if any(kw in text for kw in keywords) or not keywords:
-                            poet_url = href if href.startswith('http') else f"https://www.aldiwan.net/{href.lstrip('/')}"
-                            print(f"✅ Found correct poet URL: {poet_url} ({text})")
-                            return poet_url
-                except Exception:
-                    continue
-    except Exception as e:
-        print(f"⚠️ Search error: {e}")
-
-    print("🔄 Trying direct slug fallback...")
-    slug_fallback = user_input.replace('كعب', 'kaab').replace('زهير', 'zuhair').replace('بن', 'bin').replace(' ', '-').lower()
-    fallback_url = f"https://www.aldiwan.net/cat-poet-{slug_fallback}"
-    page.get(fallback_url)
+    page.get('https://www.aldiwan.net/')
     handle_protection(page)
-    
-    if page.ele('tag:h1') and "404" not in page.title:
-        print(f"✅ Fallback successful: {fallback_url}")
-        return fallback_url
 
-    print("❌ Could not find the poet automatically.")
+    # 1. العثور على مربع البحث
+    search_input = (
+        page.ele('css:.g-search input') 
+        or page.ele('css:form.aa-Form input') 
+        or page.ele('css:.aa-Input')
+    )
+
+    if not search_input:
+        print("❌ لم يتم العثور على حقل البحث.")
+        return None
+
+    # 2. كتابة الاسم وتشغيل عملية البحث
+    search_input.click(by_js=True)
+    search_input.clear()
+    page.run_js('arguments[0].value = arguments[1];', search_input, user_input)
+    page.run_js('arguments[0].dispatchEvent(new Event("input", { bubbles: true }));', search_input)
+
+    # 3. انتظار ظهور نافذة البحث التفاعلية
+    time.sleep(2.5)
+
+    # 4. تحديد عنصر "نافذة النتائج" فقط لتجاهل بقية روابط الصفحة الرئيسية
+    search_panel = (
+        page.ele('css:div[class*="aa-Panel"]') 
+        or page.ele('css:div[class*="aa-Dropdown"]') 
+        or page.ele('css:.aa-Autocomplete')
+    )
+
+    if search_panel:
+        # التقاط أول رابط شاعر يظهر داخل نافذة البحث مباشرة
+        first_poet = search_panel.ele('css:a[href*="cat-poet-"]')
+        
+        if first_poet:
+            href = first_poet.attr('href') or ''
+            poet_name = first_poet.text.strip()
+            full_url = href if href.startswith('http') else f"https://www.aldiwan.net/{href.lstrip('/')}"
+
+            print(f"✅ Selected first poet result: '{poet_name}'")
+            print(f"🔗 Target URL: {full_url}")
+
+            page.get(full_url)
+            return full_url
+
+    print("❌ لم يتم العثور على أي شاعر داخل نتائج البحث.")
     return None
+
 
 def fetch_all_poem_links_dynamically(page, base_url):
     """Scrape all poem links dynamically using scroll, 'More' button, and pagination."""
